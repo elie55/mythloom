@@ -493,6 +493,20 @@ function worldGaps(w) {
   return [[!w.name || w.name === 'Untitled world', 'name'], [!w.blurb, 'pitch'], [!w.lore, 'world facts'], [!w.narrator, 'narrator notes'], [!w.opening, 'opening scene'],
     [!w.creator.length, 'character creation'], [!w.cards.length, 'story cards'], [!w.events.length, 'scheduled events'], [!w.names, 'name generator']].filter(x => x[0]).map(x => x[1]);
 }
+/* The world's exact shape, sent as a structured-output schema so Grok's reply has to contain every part. */
+const WORLD_SCHEMA = (() => {
+  const S = {type: 'string'}, list = (items, min, max) => Object.assign({type: 'array', items}, min ? {minItems: min} : {}, max ? {maxItems: max} : {});
+  const obj = props => ({type: 'object', properties: props, required: Object.keys(props), additionalProperties: false});
+  return obj({name: S, genre: S, blurb: S, lore: S, narrator: S, note: S, opening: S, secrets: S, currency: S, energy: S,
+    stats: list(S, 4, 4),
+    progression: obj({label: S, verb: S, mode: {type: 'string', enum: ['trial', 'auto']}, stat: S, stages: list(S, 2, 40)}),
+    trackers: list(obj({label: S, kind: {type: 'string', enum: ['text', 'number']}, value: S}), 0, 3),
+    names: obj({style: {type: 'string', enum: ['family-first', 'given-first']}, sur: list(S, 8, 24), m: list(S, 8, 24), f: list(S, 8, 24)}),
+    age: list({type: 'integer'}, 3, 3),
+    creator: list(obj({id: S, label: S, hint: S, secret: {type: 'boolean'}, custom: {type: 'boolean'}, options: list(obj({label: S, desc: S, fx: S}), 2, 8)}), 3, 6),
+    cards: list(obj({title: S, keys: S, entry: S, voice: S}), 8, 20),
+    events: list(obj({day: {type: 'integer'}, every: {type: 'integer'}, title: S, desc: S}), 2, 10)});
+})();
 /* Reads AI Dungeon story card exports ({keys, value, type, title}) and this app's own cards. */
 function cardsFromJson(text) {
   const j = JSON.parse(text), arr = Array.isArray(j) ? j : j.cards || j.storyCards || [];

@@ -424,19 +424,46 @@ async function askNarrator(q) {
 async function writeLook(world, f, signal) {
   return chatText({signal, temp: 0.9, messages: [{role: 'system', content: 'You write short character descriptions for a novel.'}, {role: 'user', content: `Write a physical description of a character in 40 to 60 words, in the second person ("You have..."), for this world: ${world.name} (${world.genre}).\nGender: ${f.sex === 'f' ? 'female' : 'male'}. Age: ${f.age}. Looks: ${(LOOKS[f.looks] || LOOKS.average).label.toLowerCase()}. ${f.detail || ''}\nConcrete features only (face, hair, build, bearing, one telling detail), no clothing catalogue, no personality, no backstory.`}]});
 }
-async function buildWorld(idea, signal) {
-  const begin = () => { const t = String(chatJSON.last || '').replace(/\s+/g, ' ').trim(); return t ? ` It began: "${t.slice(0, 220)}${t.length > 220 ? '…' : ''}"` : ' The reply was empty.'; };
-  let raw;
-  try { raw = await chatJSON({messages: worldBuilderPrompt(idea), model: CFG.model, temp: 0.9, signal}); }
-  catch (e) {
-    if (e.code !== 'bad_json') throw e;
-    throw new LLMError(chatJSON.finish === 'length' ? 'Grok\'s reply was cut off before the world was finished.' : 'Grok answered, but not in the format the app asked for.' + begin(), 'bad_world');
+async function worldReply(messages, format, signal) {
+  const body = {model: CFG.model, messages, stream: false, temperature: 0.9};
+  if (format) body.response_format = format;
+  const r = await apiFetch('/chat/completions', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}, signal);
+  const j = await r.json(), ch = (j.choices && j.choices[0]) || {}, m = ch.message || {};
+  countUsage(j.usage);
+  return {text: String(m.content || ''), notes: String(m.reasoning_content || ''), finish: ch.finish_reason || ''};
+}
+function worldFrom(res) {
+  for (const t of [res.text, res.notes]) for (const raw of jsonCandidates(t)) {
+    const j = coerceWorld(raw);
+    if (j.lore || (j.cards && j.cards.length) || (j.creator && j.creator.length)) return j;
   }
-  const j = coerceWorld(raw), hay = `${j.genre || ''} ${j.name || ''} ${idea}`;
+  return null;
+}
+const WORLD_FIX = 'That reply was not the complete world. Reply again with the whole world as one JSON object that starts with { and contains every key listed in my request: name, genre, blurb, lore, narrator, note, opening, secrets, currency, energy, stats, progression, trackers, names, age, creator, cards and events. Write nothing else.';
+async function buildWorld(idea, signal, step = () => {}) {
+  const msgs = worldBuilderPrompt(idea), m = CFG.model;
+  let res = null, j = null;
+  if (!quirk(m, 'noSchema')) {
+    step('Asking Grok for the world…');
+    try { res = await worldReply(msgs, {type: 'json_schema', json_schema: {name: 'world', strict: true, schema: WORLD_SCHEMA}}, signal); j = worldFrom(res); }
+    catch (e) { if (e.status !== 400 || e.code === 'auth') throw e; quirk(m, 'noSchema', true); }
+  }
+  if (!j) {
+    step(res ? 'The reply was incomplete. Asking again…' : 'Asking Grok for the world…');
+    res = await worldReply(msgs, null, signal); j = worldFrom(res);
+  }
+  if (!j) {
+    step('Asking Grok to finish the world…');
+    const again = await worldReply([...msgs, {role: 'assistant', content: res.text.slice(0, 6000) || '(no reply)'}, {role: 'user', content: WORLD_FIX}], null, signal);
+    j = worldFrom(again); res = again;
+  }
+  if (!j) {
+    const t = res.text.replace(/\s+/g, ' ').trim();
+    throw new LLMError(`${res.finish === 'length' ? 'Grok\'s reply was cut off before the world was finished.' : 'Grok answered, but the reply did not contain a world the app could read.'} ${t ? `It began: "${t.slice(0, 220)}${t.length > 220 ? '…' : ''}"` : 'The reply was empty.'} (${t.length} characters${res.finish ? `, stop reason: ${res.finish}` : ''})`, 'bad_world');
+  }
+  const hay = `${j.genre || ''} ${j.name || ''} ${idea}`;
   const w = normWorld(Object.assign(j, {id: 'w' + uid(), builtin: false, art: /xian|cultiv|wuxia|sect|murim|immortal/i.test(hay) ? 'sect' : /city|urban|court|academy|school/i.test(hay) ? 'city' : 'frontier'}));
-  w.idea = idea;
-  if (!w.lore && !w.cards.length && !w.creator.length) throw new LLMError('Grok answered, but the reply did not contain a world the app could read.' + begin(), 'bad_world');
-  w.gaps = worldGaps(w);
+  w.idea = idea; w.gaps = worldGaps(w);
   return w;
 }
 function storyText(a) {

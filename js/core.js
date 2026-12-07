@@ -88,14 +88,21 @@ async function apiFetch(path, init, signal) {
 async function chatSend(body, signal, effort) {
   const m = body.model;
   if (effort && !quirk(m, 'noEffort')) body.reasoning_effort = effort;
+  if (body.response_format && body.response_format.type === 'json_schema' && quirk(m, 'noSchema')) body.response_format = {type: 'json_object'};
   if (body.response_format && quirk(m, 'noJson')) delete body.response_format;
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 5; i++) {
     try { return await apiFetch('/chat/completions', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}, signal); }
     catch (e) {
       if (e.status !== 400 || e.code === 'auth') throw e;
-      /* A 400 usually means an optional parameter this model does not take: drop them one at a time. */
-      if (body.reasoning_effort) { delete body.reasoning_effort; if (/reasoning|effort/i.test(e.message)) quirk(m, 'noEffort', true); }
-      else if (body.response_format) { delete body.response_format; if (/response_format|json/i.test(e.message)) quirk(m, 'noJson', true); }
+      /* A 400 usually means an optional parameter this model does not take: drop the one the error names, else one at a time. */
+      const says = re => re.test(e.message), fmt = body.response_format;
+      const dropFormat = () => {
+        if (fmt.type === 'json_schema') { body.response_format = {type: 'json_object'}; if (says(/response_format|json|schema/i)) quirk(m, 'noSchema', true); }
+        else { delete body.response_format; if (says(/response_format|json/i)) quirk(m, 'noJson', true); }
+      };
+      if (fmt && says(/response_format|json|schema/i)) dropFormat();
+      else if (body.reasoning_effort) { delete body.reasoning_effort; if (says(/reasoning|effort/i)) quirk(m, 'noEffort', true); }
+      else if (fmt) dropFormat();
       else if (body.stream_options) delete body.stream_options;
       else throw e;
     }
@@ -136,21 +143,49 @@ async function chatStream({messages, model, effort, temp, signal, onText}) {
   countUsage(usage);
   return {text, usage, model};
 }
+const isPlainObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+/* Every JSON value that can be read out of a reply: the whole text, fenced blocks, then each complete {...} (largest first). */
+function jsonCandidates(t) {
+  t = String(t || '').trim();
+  const out = [], tryP = s => { try { out.push(JSON.parse(s)); } catch (_) {} };
+  const bare = t.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+  if (bare) tryP(bare);
+  for (const m of t.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) tryP(m[1].trim());
+  const spans = [];
+  let depth = 0, start = -1, inStr = false, bs = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (inStr) { if (bs) bs = false; else if (c === '\\') bs = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') { if (depth) inStr = true; }
+    else if (c === '{') { if (!depth) start = i; depth++; }
+    else if (c === '}' && depth) { if (!--depth) spans.push([start, i + 1]); }
+  }
+  spans.sort((x, y) => (y[1] - y[0]) - (x[1] - x[0])).slice(0, 6).forEach(([a, b]) => tryP(t.slice(a, b)));
+  return out;
+}
 function parseLoose(t) {
-  t = String(t || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
-  try { return JSON.parse(t); } catch (_) {}
-  const a = t.indexOf('{'), b = t.lastIndexOf('}');
-  if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (_) {} }
-  throw new LLMError('Not valid JSON', 'bad_json');
+  const c = jsonCandidates(t);
+  if (!c.length) throw new LLMError('Not valid JSON', 'bad_json');
+  return c.find(isPlainObj) ?? c[0];
 }
 /* One-shot call that must answer with a JSON object. */
+const ANY_OBJECT = {type: 'json_schema', json_schema: {name: 'reply', schema: {type: 'object'}}};
 async function chatJSON({messages, model, signal, temp}) {
   model = model || CFG.util || CFG.model;
-  const r = await chatSend({model, messages, stream: false, temperature: temp ?? 0.3, response_format: {type: 'json_object'}}, signal, 'low');
-  const j = await r.json(), ch = j.choices && j.choices[0];
-  countUsage(j.usage);
-  chatJSON.last = String((ch && ch.message && ch.message.content) || ''); chatJSON.finish = ch && ch.finish_reason;
-  return parseLoose(chatJSON.last);
+  for (let k = 0; ; k++) {
+    const body = {model, messages, stream: false, temperature: temp ?? 0.3};
+    if (!k) body.response_format = clone(ANY_OBJECT);
+    const r = await chatSend(body, signal, 'low');
+    const j = await r.json(), ch = j.choices && j.choices[0];
+    countUsage(j.usage);
+    chatJSON.last = String((ch && ch.message && ch.message.content) || ''); chatJSON.finish = ch && ch.finish_reason;
+    let out = null;
+    try { out = parseLoose(chatJSON.last); } catch (e) { if (k || !body.response_format) throw e; }
+    if (isPlainObj(out) && Object.keys(out).length) return out;
+    if (k || !body.response_format) { if (out !== null) return out; throw new LLMError('Not valid JSON', 'bad_json'); }
+    /* JSON mode can return a fragment such as [18, 80, 22]: ask once more as plain text. */
+    if (body.response_format.type === 'json_object' && out !== null) quirk(model, 'noJson', true);
+  }
 }
 /* One-shot plain text call (summaries, descriptions, questions to the narrator). */
 async function chatText({messages, model, signal, temp}) {

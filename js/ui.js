@@ -269,7 +269,7 @@ function openBuilder() {
     const idea = $('#bIdea').value.trim(); if (idea.length < 12) return toast('Describe your world in a sentence or two first.');
     $('#bGo').disabled = true; $('#bWait').hidden = false; $('#bErr').textContent = '';
     const ctl = buildCtl = new AbortController();
-    try { const w = await buildWorld(idea, ctl.signal); buildCtl = null; if (ctl.signal.aborted) return; openWorldEditor(w, true); }
+    try { const w = await buildWorld(idea, ctl.signal, t => { const sp = $('#bWait span'); if (sp && !ctl.signal.aborted) sp.textContent = t; }); buildCtl = null; if (ctl.signal.aborted) return; openWorldEditor(w, true); }
     catch (e) { if (ctl.signal.aborted || !$('#bGo')) return; buildCtl = null; $('#bGo').disabled = false; $('#bWait').hidden = true; $('#bErr').textContent = errMsg(e) + ' Try again.'; }
   };
 }
