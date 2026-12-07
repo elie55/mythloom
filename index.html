@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mythloom</title>
+<link rel="icon" href="assets/emblem.png">
+<link rel="apple-touch-icon" href="assets/app-180.png">
+<meta name="theme-color" content="#0e1226">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mythloom">
+<script>if (/^https?:$/.test(location.protocol)) { const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.webmanifest'; document.head.appendChild(l); }</script>
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="bg"></div>
+
+<section id="library" class="screen">
+  <header class="hero">
+    <img class="emblem" src="assets/emblem.png" alt="">
+    <div class="grow">
+      <h1 class="goldtext">Mythloom</h1>
+      <p>Any world you can describe, told as your own novel and narrated by Grok.</p>
+    </div>
+    <button id="bSettings" class="gbtn"><i class="ic ic-gear"></i>Settings</button>
+  </header>
+  <div id="keyBanner" class="banner" hidden>
+    <i class="ic ic-key" style="font-size:26px"></i>
+    <div class="grow"><b>Add your Grok API key to begin.</b><div class="hint">It is stored only on this computer and sent only to the xAI API.</div></div>
+    <button class="pbtn" data-do="settings">Open Settings</button>
+  </div>
+  <h2 class="sec">Your stories</h2>
+  <div id="advList" class="grid"></div>
+  <h2 class="sec">Worlds</h2>
+  <div id="worldList" class="grid"></div>
+</section>
+
+<section id="play" class="screen" hidden>
+  <header class="topbar">
+    <button id="bBack" class="iconbtn" title="Back to the library" aria-label="Back to the library"><i class="ic ic-library"></i></button>
+    <div class="ttl"><h1 id="pTitle" class="goldtext"></h1><span id="pMeta" class="meta"></span></div>
+    <span id="pStatus" class="status" aria-live="polite"></span>
+    <button id="bPanel" class="iconbtn" title="Character and world" aria-label="Character and world"><i class="ic ic-user"></i></button>
+    <button id="bSettings2" class="iconbtn" title="Settings" aria-label="Settings"><i class="ic ic-gear"></i></button>
+  </header>
+  <div class="playgrid">
+    <main class="story framed">
+      <div id="log" class="page" tabindex="0"></div>
+      <div id="err" class="err" hidden></div>
+      <div id="ready" class="ready" hidden></div>
+      <div id="opts" class="opts"></div>
+      <form id="inForm" class="inbar" autocomplete="off">
+        <div class="modes" id="modes">
+          <button type="button" data-mode="do" aria-pressed="true"><i class="ic ic-run"></i>Do</button>
+          <button type="button" data-mode="say" aria-pressed="false"><i class="ic ic-say"></i>Say</button>
+          <button type="button" data-mode="story" aria-pressed="false"><i class="ic ic-quill"></i>Story</button>
+          <button type="button" data-mode="ask" aria-pressed="false"><i class="ic ic-ask"></i>Ask</button>
+        </div>
+        <div class="inrow">
+          <div class="inwrap"><i class="ic ic-quill"></i><textarea id="inText" rows="1" aria-label="Your action"></textarea></div>
+          <button class="send" id="bSend" aria-label="Send" title="Send"><i class="ic ic-send"></i></button>
+          <button type="button" class="gbtn" id="bStop" hidden>Stop</button>
+        </div>
+        <div class="acts">
+          <button type="button" id="bCont"><i class="ic ic-play"></i>Continue</button>
+          <button type="button" id="bTime"><i class="ic ic-hourglass"></i><span id="bTimeL">Pass time</span></button>
+          <button type="button" id="bRetry"><i class="ic ic-retry"></i>Retry</button>
+          <button type="button" id="bUndo"><i class="ic ic-undo"></i>Undo</button>
+          <button type="button" id="bRedo"><i class="ic ic-redo"></i>Redo</button>
+        </div>
+      </form>
+    </main>
+    <aside class="side framed" id="side">
+      <nav class="tabs" id="tabs">
+        <button data-tab="char" aria-selected="true"><i class="ic ic-user"></i>Character</button>
+        <button data-tab="inv" aria-selected="false"><i class="ic ic-pouch"></i>Inventory</button>
+        <button data-tab="people" aria-selected="false"><i class="ic ic-people"></i>People</button>
+        <button data-tab="journal" aria-selected="false"><i class="ic ic-book"></i>Journal</button>
+        <button data-tab="world" aria-selected="false"><i class="ic ic-pagoda"></i>World</button>
+      </nav>
+      <div id="panel" class="panel"></div>
+    </aside>
+  </div>
+</section>
+
+<div id="modal" class="modal" hidden><div id="dlg" class="dlg framed" role="dialog" aria-modal="true"></div></div>
+<div id="toast" role="status"></div>
+
+<script src="js/core.js"></script>
+<script src="js/bluemoon.js"></script>
+<script src="js/worlds.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/play.js"></script>
+</body>
+</html>
