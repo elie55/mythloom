@@ -349,6 +349,150 @@ Return a JSON object with exactly these keys:
 - "cards": array of 12 to 16 story cards {"title", "keys": comma-separated trigger words, "entry": 40 to 80 words that name their subject, "voice": for people only, a few words on how they talk}. About half are places, factions and events; the rest are named people with their own goals, including possible friends, rivals, mentors and enemies, of mixed genders and temperaments.
 - "events": array of 4 to 7 scheduled events {"day": day number from 10 to 300, "every": repeat interval in days or 0, "title", "desc"}.`}];
 }
+/* Makes sense of a world as an AI wrote it: wrapped inside another object, under other key names,
+   or with text given as lists or sections. Returns a plain world object for normWorld. */
+const nk = k => String(k).toLowerCase().replace(/[^a-z0-9]/g, '');
+const W_ALIAS = {
+  name: ['name', 'title', 'worldname', 'worldtitle', 'noveltitle', 'novelname'],
+  genre: ['genre', 'genres', 'category', 'subgenre'],
+  blurb: ['blurb', 'pitch', 'tagline', 'premise', 'summary', 'hook', 'logline', 'description', 'shortdescription'],
+  lore: ['lore', 'worldfacts', 'facts', 'setting', 'worldbuilding', 'worldlore', 'background', 'worldinfo', 'details', 'overview'],
+  narrator: ['narrator', 'narratornotes', 'narratorguidance', 'narratorinstructions', 'guidance', 'tone', 'instructions'],
+  note: ['note', 'stylenote', 'style', 'writingstyle', 'prose'],
+  opening: ['opening', 'openingscene', 'openinginstructions', 'firstscene', 'start', 'intro', 'introduction'],
+  secrets: ['secrets', 'narratorsecrets', 'hiddentruths', 'hidden', 'mysteries', 'secret'],
+  currency: ['currency', 'money', 'coin', 'coins', 'currencyname'],
+  energy: ['energy', 'energypool', 'resource', 'powerpool', 'energyname'],
+  stats: ['stats', 'attributes', 'abilities', 'statistics', 'attributenames'],
+  progression: ['progression', 'growth', 'growthtrack', 'advancement', 'powerlevels', 'realms', 'ranks', 'levels', 'cultivation'],
+  trackers: ['trackers', 'tracked', 'tracking'],
+  names: ['names', 'namegenerator', 'namelists', 'naming'],
+  age: ['age', 'startingage', 'ages', 'agerange'],
+  creator: ['creator', 'charactercreation', 'charactercreator', 'creation', 'creatorquestions', 'questions', 'characteroptions'],
+  cards: ['cards', 'storycards', 'codex', 'entries'],
+  events: ['events', 'scheduledevents', 'calendar', 'timeline']
+};
+const CARD_GROUPS = ['characters', 'npcs', 'people', 'persons', 'places', 'locations', 'factions', 'organizations', 'sects', 'groups', 'items', 'artifacts', 'creatures'];
+const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+function getK(o, names) {
+  if (!isObj(o)) return undefined;
+  const keys = Object.keys(o), norm = keys.map(nk);
+  for (const n of names) { const i = norm.indexOf(nk(n)); if (i >= 0 && o[keys[i]] != null && o[keys[i]] !== '') return o[keys[i]]; }
+  return undefined;
+}
+const tryJson = v => { if (typeof v !== 'string' || !/^\s*(```|[{[])/.test(v)) return v; try { return parseLoose(v); } catch (_) { return v; } };
+function worldScore(o) { return isObj(o) ? Object.keys(W_ALIAS).filter(k => getK(o, W_ALIAS[k]) !== undefined).length : 0; }
+function bestWorldObj(v, depth = 0) {
+  v = tryJson(v);
+  let best = {o: null, s: -1};
+  const look = x => { const b = bestWorldObj(x, depth + 1); if (b.s > best.s) best = b; };
+  if (Array.isArray(v)) { if (depth < 4) v.slice(0, 3).forEach(look); return best; }
+  if (!isObj(v)) return best;
+  best = {o: v, s: worldScore(v)};
+  if (depth < 4) Object.values(v).forEach(x => { if (x && typeof x === 'object' || typeof x === 'string') look(x); });
+  return best;
+}
+const humanKey = k => cap1(String(k).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase().trim());
+function itemText(o) {
+  if (!isObj(o)) return asText(o, '; ');
+  const t = getK(o, ['title', 'name', 'label', 'heading', 'topic']), d = getK(o, ['description', 'desc', 'text', 'details', 'content', 'value', 'entry', 'summary']);
+  if ((t || d) && Object.keys(o).length <= 3) return [t, asText(d, '; ')].filter(Boolean).join(': ');
+  return Object.entries(o).map(([k, x]) => `${humanKey(k)}: ${asText(x, '; ')}`).join('; ');
+}
+function asText(v, sep = '\n') {
+  if (v == null) return '';
+  if (typeof v === 'string') return v.trim();
+  if (typeof v !== 'object') return String(v);
+  if (Array.isArray(v)) return v.map(itemText).filter(Boolean).join(sep);
+  return Object.entries(v).map(([k, x]) => `${humanKey(k)}: ${Array.isArray(x) ? x.map(itemText).join('; ') : isObj(x) ? itemText(x) : asText(x)}`).join(sep);
+}
+const nameOf = v => typeof v === 'string' ? v.trim() : isObj(v) ? String(getK(v, ['name', 'title', 'label', 'stage', 'realm', 'rank', 'level']) ?? '').trim() : v == null ? '' : String(v);
+const listOf = v => Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\n|,|;/) : isObj(v) ? Object.values(v) : [];
+const firstNum = v => { const m = String(v ?? '').match(/-?\d+(\.\d+)?/); return m ? +m[0] : NaN; };
+function fxText(v) {
+  if (v == null) return '';
+  if (typeof v === 'string') return v.trim();
+  if (Array.isArray(v)) return v.map(fxText).filter(Boolean).join('; ');
+  if (!isObj(v)) return String(v);
+  const out = [];
+  for (const [k, x] of Object.entries(v)) {
+    const n = nk(k);
+    if (['item', 'items'].includes(n)) listOf(x).map(nameOf).filter(Boolean).forEach(i => out.push(`item ${i}`));
+    else if (['skill', 'skills', 'art', 'arts', 'technique', 'techniques'].includes(n)) listOf(x).forEach(i => out.push(`skill ${isObj(i) ? itemText(i).replace(': ', ' | ') : nameOf(i)}`));
+    else if (['money', 'currency', 'coins', 'gold'].includes(n)) out.push(`money ${firstNum(x)}`);
+    else if (['stage', 'speed', 'hp'].includes(n)) out.push(`${n} ${n === 'hp' ? signed(firstNum(x)) : firstNum(x)}`);
+    else if (n === 'set' && isObj(x)) Object.entries(x).forEach(([t, val]) => out.push(`set ${t} = ${val}`));
+    else if (Number.isFinite(firstNum(x))) out.push(`${k} ${signed(firstNum(x))}`);
+  }
+  return out.join('; ');
+}
+function coerceWorld(raw) {
+  const {o} = bestWorldObj(raw);
+  if (!o) return {};
+  const g = k => getK(o, W_ALIAS[k]), w = {};
+  for (const k of ['name', 'genre', 'blurb', 'currency', 'energy']) w[k] = nameOf(g(k)) || asText(g(k), ', ');
+  w.lore = asText(g('lore'), '\n\n'); w.narrator = asText(g('narrator')); w.note = asText(g('note'), ' ');
+  w.opening = asText(g('opening')); w.secrets = asText(g('secrets'));
+  if (Array.isArray(g('genre'))) w.genre = g('genre').map(nameOf).join(', ');
+  const st = g('stats');
+  w.stats = (isObj(st) ? Object.keys(st) : listOf(st)).map(nameOf).filter(Boolean);
+  let p = g('progression');
+  if (Array.isArray(p) || typeof p === 'string') p = {stages: p};
+  if (isObj(p)) {
+    const mode = String(getK(p, ['mode', 'type', 'advancement']) || '');
+    w.progression = {label: nameOf(getK(p, ['label', 'name', 'title', 'track'])) || 'Level', verb: nameOf(getK(p, ['verb', 'action', 'trainverb'])) || 'Train',
+      mode: /trial|break|risk|roll|dice/i.test(mode) ? 'trial' : 'auto', stat: nameOf(getK(p, ['stat', 'attribute', 'governingstat', 'governedby'])),
+      stages: listOf(getK(p, ['stages', 'levels', 'ranks', 'realms', 'steps', 'tiers'])).map(nameOf).filter(Boolean)};
+  }
+  const tr = g('trackers');
+  w.trackers = (isObj(tr) ? Object.entries(tr).map(([label, value]) => ({label, value})) : listOf(tr)).map(t => {
+    if (typeof t === 'string') return {label: t, kind: 'text', value: ''};
+    const value = getK(t, ['value', 'initial', 'start', 'startingvalue', 'default']) ?? '', kind = String(getK(t, ['kind', 'type']) || '');
+    return {label: nameOf(getK(t, ['label', 'name', 'title'])), kind: /num|int|score|count/i.test(kind) || (!kind && typeof value === 'number') ? 'number' : 'text', value};
+  });
+  const nm = g('names');
+  if (isObj(nm)) {
+    const arr = keys => listOf(getK(nm, keys)).map(nameOf).filter(Boolean);
+    w.names = {style: /family|sur|last/i.test(String(getK(nm, ['style', 'order', 'nameorder']) || '')) ? 'family-first' : 'given-first',
+      sur: arr(['sur', 'surnames', 'surname', 'familynames', 'family', 'lastnames', 'clannames', 'clans']),
+      m: arr(['m', 'male', 'malenames', 'men', 'malegiven', 'malegivennames', 'male_given_names', 'boys', 'masculine']),
+      f: arr(['f', 'female', 'femalenames', 'women', 'femalegiven', 'femalegivennames', 'girls', 'feminine'])};
+  }
+  const ag = g('age');
+  if (Array.isArray(ag)) { const n = ag.map(firstNum).filter(Number.isFinite); w.age = n.length >= 3 ? n.slice(0, 3) : n.length === 2 ? [n[0], n[1], n[0]] : undefined; }
+  else if (isObj(ag)) { const mn = firstNum(getK(ag, ['min', 'minimum', 'from'])), mx = firstNum(getK(ag, ['max', 'maximum', 'to'])), df = firstNum(getK(ag, ['default', 'start', 'typical', 'usual']));
+    if (Number.isFinite(mn) && Number.isFinite(mx)) w.age = [mn, mx, Number.isFinite(df) ? df : mn]; }
+  let cr = g('creator');
+  if (isObj(cr) && !getK(cr, ['options', 'choices'])) cr = Object.entries(cr).map(([label, options]) => Array.isArray(options) ? {label, options} : Object.assign({label}, options));
+  w.creator = listOf(cr).filter(isObj).map((q, i) => {
+    const flag = v => v === true || /^(true|yes)$/i.test(String(v));
+    return {id: String(getK(q, ['id', 'key']) || 'q' + i), label: nameOf(getK(q, ['label', 'question', 'name', 'title', 'prompt'])), hint: asText(getK(q, ['hint', 'description', 'desc', 'help']), ' '),
+      secret: flag(getK(q, ['secret', 'hidden', 'private'])), custom: flag(getK(q, ['custom', 'freetext', 'allowcustom', 'writein'])),
+      options: listOf(getK(q, ['options', 'choices', 'answers'])).map(op => typeof op === 'string' ? {label: op.trim()} : isObj(op) ? {label: nameOf(getK(op, ['label', 'name', 'title', 'option', 'choice'])),
+        desc: asText(getK(op, ['desc', 'description', 'text', 'details', 'meaning']), ' '), fx: fxText(getK(op, ['fx', 'effects', 'effect', 'modifiers', 'bonuses', 'bonus']))} : null).filter(op => op && op.label)};
+  });
+  let cards = g('cards');
+  if (isObj(cards)) cards = Object.values(cards).every(Array.isArray) ? Object.values(cards).flat() : Object.entries(cards).map(([title, x]) => isObj(x) ? Object.assign({title}, x) : {title, entry: x});
+  cards = listOf(cards);
+  if (!cards.length) for (const k of Object.keys(o)) if (CARD_GROUPS.includes(nk(k)) && Array.isArray(o[k])) cards.push(...o[k]);
+  w.cards = cards.filter(isObj).map(c => {
+    const keys = getK(c, ['keys', 'triggers', 'triggerwords', 'keywords', 'tags', 'aliases']);
+    return {title: nameOf(getK(c, ['title', 'name', 'subject'])), keys: Array.isArray(keys) ? keys.map(nameOf).join(',') : String(keys || ''),
+      entry: asText(getK(c, ['entry', 'text', 'description', 'content', 'value', 'details', 'summary', 'bio']), ' '), voice: asText(getK(c, ['voice', 'talkslike', 'speech', 'speechstyle', 'howtheytalk', 'manner']), ' ')};
+  });
+  w.events = listOf(g('events')).filter(isObj).map(e => {
+    const rep = getK(e, ['every', 'repeat', 'interval', 'recurring', 'repeatevery']);
+    return {day: Math.round(firstNum(getK(e, ['day', 'date', 'when', 'startday', 'onday']))), every: Number.isFinite(firstNum(rep)) ? Math.round(firstNum(rep)) : 0,
+      title: nameOf(getK(e, ['title', 'name', 'event'])), desc: asText(getK(e, ['desc', 'description', 'details', 'text']), ' ')};
+  });
+  for (const k of Object.keys(w)) if (w[k] === undefined || w[k] === '') delete w[k];
+  return w;
+}
+/* Which parts of a built world came back empty, in the editor's words. */
+function worldGaps(w) {
+  return [[!w.name || w.name === 'Untitled world', 'name'], [!w.blurb, 'pitch'], [!w.lore, 'world facts'], [!w.narrator, 'narrator notes'], [!w.opening, 'opening scene'],
+    [!w.creator.length, 'character creation'], [!w.cards.length, 'story cards'], [!w.events.length, 'scheduled events'], [!w.names, 'name generator']].filter(x => x[0]).map(x => x[1]);
+}
 /* Reads AI Dungeon story card exports ({keys, value, type, title}) and this app's own cards. */
 function cardsFromJson(text) {
   const j = JSON.parse(text), arr = Array.isArray(j) ? j : j.cards || j.storyCards || [];

@@ -425,9 +425,18 @@ async function writeLook(world, f, signal) {
   return chatText({signal, temp: 0.9, messages: [{role: 'system', content: 'You write short character descriptions for a novel.'}, {role: 'user', content: `Write a physical description of a character in 40 to 60 words, in the second person ("You have..."), for this world: ${world.name} (${world.genre}).\nGender: ${f.sex === 'f' ? 'female' : 'male'}. Age: ${f.age}. Looks: ${(LOOKS[f.looks] || LOOKS.average).label.toLowerCase()}. ${f.detail || ''}\nConcrete features only (face, hair, build, bearing, one telling detail), no clothing catalogue, no personality, no backstory.`}]});
 }
 async function buildWorld(idea, signal) {
-  const j = await chatJSON({messages: worldBuilderPrompt(idea), model: CFG.model, temp: 0.9, signal});
-  const w = normWorld(Object.assign(j, {id: 'w' + uid(), builtin: false, art: /xian|cultiv|wuxia|sect|murim/i.test(`${j.genre} ${idea}`) ? 'sect' : /city|urban|court|academy|school/i.test(`${j.genre} ${idea}`) ? 'city' : 'frontier'}));
+  const begin = () => { const t = String(chatJSON.last || '').replace(/\s+/g, ' ').trim(); return t ? ` It began: "${t.slice(0, 220)}${t.length > 220 ? '…' : ''}"` : ' The reply was empty.'; };
+  let raw;
+  try { raw = await chatJSON({messages: worldBuilderPrompt(idea), model: CFG.model, temp: 0.9, signal}); }
+  catch (e) {
+    if (e.code !== 'bad_json') throw e;
+    throw new LLMError(chatJSON.finish === 'length' ? 'Grok\'s reply was cut off before the world was finished.' : 'Grok answered, but not in the format the app asked for.' + begin(), 'bad_world');
+  }
+  const j = coerceWorld(raw), hay = `${j.genre || ''} ${j.name || ''} ${idea}`;
+  const w = normWorld(Object.assign(j, {id: 'w' + uid(), builtin: false, art: /xian|cultiv|wuxia|sect|murim|immortal/i.test(hay) ? 'sect' : /city|urban|court|academy|school/i.test(hay) ? 'city' : 'frontier'}));
   w.idea = idea;
+  if (!w.lore && !w.cards.length && !w.creator.length) throw new LLMError('Grok answered, but the reply did not contain a world the app could read.' + begin(), 'bad_world');
+  w.gaps = worldGaps(w);
   return w;
 }
 function storyText(a) {

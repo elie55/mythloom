@@ -220,7 +220,7 @@ function openWorldEditor(w, isNew) {
   const T = (id, label, val, rows, hint) => `<label>${label}<textarea id="${id}" rows="${rows}">${esc(val)}</textarea>${hint ? `<span class="hint">${hint}</span>` : ''}</label>`;
   const I = (id, label, val, ph = '') => `<label>${label}<input id="${id}" type="text" value="${esc(val)}" placeholder="${esc(ph)}"></label>`;
   openDlg(`<header><h2 class="goldtext">${isNew ? 'New world' : 'Edit world'}</h2></header><div class="dlgbody">
-${w.idea ? `<p class="hint">Built from your description. Read it through and change anything you like before saving.</p>` : ''}
+${w.idea ? `<p class="hint">Built from your description. Read it through and change anything you like before saving.${w.gaps && w.gaps.length ? ` Grok left these parts empty: ${esc(w.gaps.join(', '))}. Fill them in, or cancel and build again.` : ''}</p>` : ''}
 <fieldset><legend>Basics</legend><div class="row2">${I('wName', 'Name', w.name)}${I('wGenre', 'Genre', w.genre)}</div>${T('wBlurb', 'Pitch shown in the library', w.blurb, 2)}
 <div class="row"><label class="grow">Cover and background<select id="wArt">${Object.entries(ART_NAMES).map(([k, v]) => `<option value="${k}"${w.art === k ? ' selected' : ''}>${v}</option>`).join('')}${String(w.art).startsWith('data:') ? '<option value="custom" selected>Your own image</option>' : ''}</select></label><button type="button" class="gbtn" id="wArtUp" style="align-self:flex-end">Use your own image…</button></div></fieldset>
 <fieldset><legend>The world</legend>${T('wLore', 'World facts (always in the narrator\'s mind)', w.lore, 9, 'Setting, powers, how magic or cultivation works, ranks, money and prices, social rules.')}

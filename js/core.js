@@ -147,9 +147,10 @@ function parseLoose(t) {
 async function chatJSON({messages, model, signal, temp}) {
   model = model || CFG.util || CFG.model;
   const r = await chatSend({model, messages, stream: false, temperature: temp ?? 0.3, response_format: {type: 'json_object'}}, signal, 'low');
-  const j = await r.json();
+  const j = await r.json(), ch = j.choices && j.choices[0];
   countUsage(j.usage);
-  return parseLoose(j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content);
+  chatJSON.last = String((ch && ch.message && ch.message.content) || ''); chatJSON.finish = ch && ch.finish_reason;
+  return parseLoose(chatJSON.last);
 }
 /* One-shot plain text call (summaries, descriptions, questions to the narrator). */
 async function chatText({messages, model, signal, temp}) {
